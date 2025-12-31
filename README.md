@@ -1,97 +1,241 @@
-This is a new [**React Native**](https://reactnative.dev) project, bootstrapped using [`@react-native-community/cli`](https://github.com/react-native-community/cli).
+# Nearby Places Map App
 
-# Getting Started
+A React Native application that displays nearby places on a map using Android Native MVVM architecture for location and data handling.
 
-> **Note**: Make sure you have completed the [Set Up Your Environment](https://reactnative.dev/docs/set-up-your-environment) guide before proceeding.
+## 📋 Project Overview
 
-## Step 1: Start Metro
+This project demonstrates a **hybrid architecture** where:
+- **React Native** handles the UI layer only (map display, markers, user interactions)
+- **Android Native (MVVM)** handles all business logic, location services, and data management
 
-First, you will need to run **Metro**, the JavaScript build tool for React Native.
+**Key Principle**: No business logic or location handling in React Native - all handled by Android Native MVVM architecture.
 
-To start the Metro dev server, run the following command from the root of your React Native project:
+## 🏗️ MVVM Architecture Structure
 
-```sh
-# Using npm
-npm start
+The Android native code follows the **MVVM (Model-View-ViewModel)** pattern with clear separation of concerns. This ensures maintainability, testability, and follows Android best practices.
 
-# OR using Yarn
-yarn start
+### Why MVVM?
+- **Separation of Concerns**: UI, business logic, and data are clearly separated
+- **Testability**: Each layer can be tested independently
+- **Maintainability**: Changes in one layer don't affect others
+- **Scalability**: Easy to add new features or replace implementations
+
+### MVVM Structure
+
+#### 1. **Repository Layer** (`repository/`) - Data Source
+   **Purpose**: Handles all data operations (location, places)
+   
+   - **LocationRepository.kt**: 
+     - Fetches current location using Android `FusedLocationProviderClient`
+     - Manages runtime permissions (checks and validates)
+     - Handles error states (permission denied, location disabled)
+     - Returns `Result<LocationData>` for type-safe error handling
+     - **All operations are async** (suspend functions)
+   
+   - **PlacesRepository.kt**: 
+     - Manages nearby places data
+     - Currently uses **mock data** (can be easily replaced with API calls)
+     - Calculates distances from user location using `Location.distanceBetween()`
+     - Returns sorted list of places by distance
+     - **All operations are async** (suspend functions)
+
+#### 2. **ViewModel Layer** (`viewmodel/`) - Business Logic
+   **Purpose**: Contains business logic, coordinates repositories, manages state
+   
+   - **LocationViewModel.kt**: 
+     - **Business Logic**: Coordinates between LocationRepository and PlacesRepository
+     - **State Management**: Manages state flow using StateFlow (Idle, Loading, Success, Error)
+     - **Data Coordination**: Fetches location first, then nearby places
+     - **Error Handling**: Handles and propagates errors from repositories
+     - Exposes data to the Native Module
+     - **All operations are asynchronous** (suspend functions, no blocking calls)
+     - Uses Kotlin Coroutines for async operations
+
+#### 3. **Native Module** (`LocationModule.kt`) - Bridge Layer
+   **Purpose**: Bridge between Android Native (MVVM) and React Native (UI)
+   
+   - Exposes methods to React Native:
+     - `getCurrentLocationAndPlaces()`: Fetches user location and nearby places (async)
+     - `hasLocationPermission()`: Checks if location permission is granted
+     - `isLocationEnabled()`: Checks if location services are enabled
+   - **Handles async operations** using Kotlin Coroutines
+   - Converts Kotlin data structures to React Native compatible formats (WritableNativeMap, WritableNativeArray)
+   - **No business logic** - only data conversion and method exposure
+
+#### 4. **Data Models** (`data/`) - Model Layer
+   **Purpose**: Define data structures used throughout the app
+   
+   - **LocationData.kt**: 
+     - Data class representing user's current location
+     - Properties: `latitude: Double`, `longitude: Double`
+   
+   - **Place.kt**: 
+     - Data class representing a nearby place
+     - Properties: `id: String`, `name: String`, `latitude: Double`, `longitude: Double`, `distance: Double`
+     - Distance is calculated by PlacesRepository
+
+### Architecture Flow Diagram
+
+```
+┌─────────────────────────────────────────┐
+│   React Native (UI Layer)               │
+│   MapView.js                            │
+│   - Displays map                        │
+│   - Shows markers                       │
+│   - Handles user interactions            │
+│   ❌ NO business logic                  │
+└──────────────┬──────────────────────────┘
+               │
+               ↓ (Native Module Bridge)
+┌──────────────┴──────────────────────────┐
+│   Native Module                          │
+│   LocationModule.kt                      │
+│   - Exposes methods to RN                │
+│   - Converts data formats                │
+└──────────────┬──────────────────────────┘
+               │
+               ↓
+┌──────────────┴──────────────────────────┐
+│   ViewModel Layer                        │
+│   LocationViewModel.kt                   │
+│   - Business logic                       │
+│   - State management                     │
+│   - Coordinates repositories             │
+└──────────────┬──────────────────────────┘
+               │
+               ↓
+┌──────────────┴──────────────────────────┐
+│   Repository Layer                       │
+│   ├── LocationRepository.kt              │
+│   │   → FusedLocationProviderClient      │
+│   │   → Android Location APIs            │
+│   └── PlacesRepository.kt               │
+│       → Mock data / API calls            │
+└──────────────────────────────────────────┘
 ```
 
-## Step 2: Build and run your app
+### Data Flow Example
 
-With Metro running, open a new terminal window/pane from the root of your React Native project, and use one of the following commands to build and run your Android or iOS app:
+1. **User opens app** → React Native `MapView.js` renders
+2. **Component mounts** → Calls `LocationModule.getCurrentLocationAndPlaces()`
+3. **Native Module** → Creates `LocationViewModel` instance
+4. **ViewModel** → Calls `LocationRepository.getCurrentLocation()` (async)
+5. **LocationRepository** → Uses `FusedLocationProviderClient` to get location
+6. **ViewModel** → Calls `PlacesRepository.getNearbyPlaces(location)` (async)
+7. **PlacesRepository** → Returns mock places with calculated distances
+8. **ViewModel** → Returns combined result (location + places)
+9. **Native Module** → Converts to React Native format
+10. **React Native** → Updates map with markers
+11. **User taps marker** → Shows Alert with name and distance
 
-### Android
+## ✨ Key Features
 
-```sh
-# Using npm
-npm run android
+- ✅ **MVVM Architecture**: Clear separation between UI, business logic, and data
+- ✅ **Async Operations**: All location and data operations are non-blocking (Kotlin Coroutines)
+- ✅ **Error Handling**: Comprehensive error handling for:
+  - Permission denied
+  - Location services disabled
+  - Network errors
+  - Timeout scenarios
+- ✅ **Runtime Permissions**: Requests location permissions at runtime (Android 6.0+)
+- ✅ **Map Display**: Shows user location and nearby places with markers using `react-native-maps`
+- ✅ **Interactive Markers**: Tap markers to see place name and distance in Alert dialog
+- ✅ **Type Safety**: Uses Kotlin `Result` type for error handling
+- ✅ **State Management**: Uses StateFlow for reactive state management
 
-# OR using Yarn
-yarn android
+## Project Structure
+
+```
+android/app/src/main/java/com/locationmap/
+├── data/
+│   ├── LocationData.kt
+│   └── Place.kt
+├── repository/
+│   ├── LocationRepository.kt
+│   └── PlacesRepository.kt
+├── viewmodel/
+│   └── LocationViewModel.kt
+├── LocationModule.kt
+├── LocationPackage.kt
+├── MainActivity.kt
+└── MainApplication.kt
+
+src/
+└── components/
+    └── MapView.js
 ```
 
-### iOS
+## Setup Instructions
 
-For iOS, remember to install CocoaPods dependencies (this only needs to be run on first clone or after updating native deps).
+1. **Install Dependencies**
+   ```bash
+   npm install
+   ```
 
-The first time you create a new project, run the Ruby bundler to install CocoaPods itself:
+2. **Configure Google Maps API Key**
+   - Get your Google Maps API key from [Google Cloud Console](https://console.cloud.google.com/)
+   - Enable "Maps SDK for Android" API
+   - Open `android/app/src/main/AndroidManifest.xml`
+   - Replace `YOUR_GOOGLE_MAPS_API_KEY` with your actual API key
+   - See `GOOGLE_MAPS_API_KEY_SETUP.md` for detailed instructions
 
-```sh
-bundle install
-```
+3. **Run on Android**
+   ```bash
+   npm run android
+   ```
 
-Then, and every time you update your native dependencies, run:
+## Permissions
 
-```sh
-bundle exec pod install
-```
+The app requires the following permissions (already configured in `AndroidManifest.xml`):
+- `ACCESS_FINE_LOCATION`: For precise location
+- `ACCESS_COARSE_LOCATION`: For approximate location
+- `INTERNET`: For network requests (if using API for places)
 
-For more information, please visit [CocoaPods Getting Started guide](https://guides.cocoapods.org/using/getting-started.html).
+## Dependencies
 
-```sh
-# Using npm
-npm run ios
+### React Native
+- `react-native-maps`: For map display
+- `react-native-safe-area-context`: For safe area handling
 
-# OR using Yarn
-yarn ios
-```
+### Android Native
+- Google Play Services Location: For location services
+- Kotlin Coroutines: For async operations
+- AndroidX Lifecycle: For ViewModel support
 
-If everything is set up correctly, you should see your new app running in the Android Emulator, iOS Simulator, or your connected device.
+## 📝 Requirements Compliance
 
-This is one way to run your app — you can also build it directly from Android Studio or Xcode.
+This project fully implements all requirements:
 
-## Step 3: Modify your app
+### ✅ Architecture Requirements
+- [x] Android code follows MVVM pattern
+- [x] ViewModel handles business logic & state
+- [x] Repository handles location + places data
+- [x] React Native handles UI only
+- [x] No business or location logic in React Native
 
-Now that you have successfully run the app, let's make changes!
+### ✅ React Native Requirements
+- [x] Display map using `react-native-maps`
+- [x] Show markers for nearby places
+- [x] Marker tap → show name + distance
 
-Open `App.tsx` in your text editor of choice and make some changes. When you save, your app will automatically update and reflect these changes — this is powered by [Fast Refresh](https://reactnative.dev/docs/fast-refresh).
+### ✅ Android Native Requirements
+- [x] Fetch current location using Android APIs
+- [x] Handle runtime permissions
+- [x] Fetch nearby places (mock data implemented)
+- [x] Expose data to RN via Native Module
 
-When you want to forcefully reload, for example to reset the state of your app, you can perform a full reload:
+### ✅ Rules Compliance
+- [x] MVVM separation is clear
+- [x] Async operations only (no blocking calls)
+- [x] Handle error states (permission denied / location off)
 
-- **Android**: Press the <kbd>R</kbd> key twice or select **"Reload"** from the **Dev Menu**, accessed via <kbd>Ctrl</kbd> + <kbd>M</kbd> (Windows/Linux) or <kbd>Cmd ⌘</kbd> + <kbd>M</kbd> (macOS).
-- **iOS**: Press <kbd>R</kbd> in iOS Simulator.
+See `REQUIREMENTS_CHECKLIST.md` for detailed verification.
 
-## Congratulations! :tada:
+## 🚀 Future Enhancements
 
-You've successfully run and modified your React Native App. :partying_face:
-
-### Now what?
-
-- If you want to add this new React Native code to an existing application, check out the [Integration guide](https://reactnative.dev/docs/integration-with-existing-apps).
-- If you're curious to learn more about React Native, check out the [docs](https://reactnative.dev/docs/getting-started).
-
-# Troubleshooting
-
-If you're having issues getting the above steps to work, see the [Troubleshooting](https://reactnative.dev/docs/troubleshooting) page.
-
-# Learn More
-
-To learn more about React Native, take a look at the following resources:
-
-- [React Native Website](https://reactnative.dev) - learn more about React Native.
-- [Getting Started](https://reactnative.dev/docs/environment-setup) - an **overview** of React Native and how setup your environment.
-- [Learn the Basics](https://reactnative.dev/docs/getting-started) - a **guided tour** of the React Native **basics**.
-- [Blog](https://reactnative.dev/blog) - read the latest official React Native **Blog** posts.
-- [`@facebook/react-native`](https://github.com/facebook/react-native) - the Open Source; GitHub **repository** for React Native.
+- Replace mock places data with real API integration (Google Places API, etc.)
+- Add caching for places data
+- Implement location updates in real-time
+- Add search functionality
+- Support for iOS native module
+- Add unit tests for ViewModel and Repository layers
